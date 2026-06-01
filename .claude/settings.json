@@ -1,0 +1,22 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm install*)",
+      "Bash(npm run*)",
+      "Bash(pip install*)",
+      "Bash(find . *)",
+      "Bash(grep *)",
+      "Bash(docker build*)",
+      "Bash(docker compose*)",
+      "Bash(ls *)",
+      "Bash(cat *)",
+      "Bash(python *)",
+      "Bash(uvicorn *)"
+    ],
+    "deny": [
+      "Bash(rm -rf *)",
+      "Bash(git push*)",
+      "Bash(curl * | bash*)"
+    ]
+  }
+}

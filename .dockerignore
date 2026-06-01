@@ -1,0 +1,9 @@
+**/node_modules
+**/dist
+.venv
+data
+.git
+__pycache__
+**/__pycache__
+*.pyc
+.DS_Store

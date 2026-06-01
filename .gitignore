@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+node_modules/
+frontend/dist/
+data/config.json
+data/mealiecart.db
+data/sessions/
+.DS_Store
+.claude/settings.local.json
