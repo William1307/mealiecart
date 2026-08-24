@@ -65,7 +65,7 @@ class MealieClient:
     ) -> list[dict]:
         """Create random meal plan entries for a date range.
 
-        POST /api/groups/mealplans/random — Mealie picks a random recipe per call
+        POST /api/households/mealplans/random — Mealie picks a random recipe per call
         honoring the group's meal-plan rules. We call it once per day in the range.
         Dates are ISO ``YYYY-MM-DD`` strings.
 
@@ -80,7 +80,7 @@ class MealieClient:
         while day <= end:
             payload = {"date": day.isoformat(), "entryType": entry_type}
             entry = await self._request(
-                "POST", "/api/groups/mealplans/random", json=payload
+                "POST", "/api/households/mealplans/random", json=payload
             )
             if entry:
                 entries.append(entry)
@@ -90,11 +90,11 @@ class MealieClient:
     async def get_mealplan(self, start_date: str, end_date: str) -> list[dict]:
         """Fetch meal-plan entries for a date range.
 
-        GET /api/groups/mealplans?start_date=&end_date=
+        GET /api/households/mealplans?start_date=&end_date=
         """
         data = await self._request(
             "GET",
-            "/api/groups/mealplans",
+            "/api/households/mealplans",
             params={"start_date": start_date, "end_date": end_date, "perPage": 100},
         )
         if isinstance(data, dict):
@@ -102,27 +102,27 @@ class MealieClient:
         return data or []
 
     async def create_shopping_list(self, name: str = "MealieCart") -> dict:
-        """Create a new shopping list. POST /api/groups/shopping/lists."""
+        """Create a new shopping list. POST /api/households/shopping/lists."""
         return await self._request(
-            "POST", "/api/groups/shopping/lists", json={"name": name}
+            "POST", "/api/households/shopping/lists", json={"name": name}
         )
 
     async def add_recipe_to_shopping_list(self, list_id: str, recipe_id: str) -> Any:
         """Add a recipe's ingredients to a shopping list.
 
-        POST /api/groups/shopping/lists/{list_id}/recipe/{recipe_id}
+        POST /api/households/shopping/lists/{list_id}/recipe/{recipe_id}
         """
         return await self._request(
             "POST",
-            f"/api/groups/shopping/lists/{list_id}/recipe/{recipe_id}",
+            f"/api/households/shopping/lists/{list_id}/recipe/{recipe_id}",
         )
 
     async def get_shopping_list(self, list_id: str) -> dict:
         """Fetch a shopping list with its items.
 
-        GET /api/groups/shopping/lists/{list_id}
+        GET /api/households/shopping/lists/{list_id}
         """
-        return await self._request("GET", f"/api/groups/shopping/lists/{list_id}")
+        return await self._request("GET", f"/api/households/shopping/lists/{list_id}")
 
     async def build_shopping_list_from_recipes(
         self, recipe_ids: list[str], name: str = "MealieCart"

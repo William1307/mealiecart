@@ -1,5 +1,13 @@
 # MealieCart
 
+## Authentication
+
+The WebUI, API, and live log WebSocket are protected with HTTP Basic
+Authentication when `MEALIECART_AUTH_USER` and `MEALIECART_AUTH_PASSWORD` are
+set. The Docker Compose example requires both variables; use a strong,
+unique password and keep the `.env` file private. Do not expose MealieCart
+directly to the Internet without authentication.
+
 **Self-hosted bridge from [Mealie](https://mealie.io/) meal plans to French grocery Drive carts.**
 
 MealieCart generates a weekly meal plan in Mealie, turns it into a shopping list, matches each ingredient to a real product on a French Drive store (E.Leclerc, Carrefour) using a local LLM, and fills the store cart with browser automation. **A human always confirms the final order** — MealieCart never buys anything by itself.

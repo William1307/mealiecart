@@ -5,13 +5,13 @@ services:
     restart: unless-stopped
     ports:
       - "8080:8080"
-      - "6080:6080"               # noVNC — open http://<host>:6080/vnc.html for login/CAPTCHA
     volumes:
       - ./data:/app/data          # persists config.json, mealiecart.db, sessions/
     environment:
       - DATA_DIR=/app/data
       - RUNNING_IN_DOCKER=1
+      - MEALIECART_AUTH_USER=${MEALIECART_AUTH_USER:?set a username}
+      - MEALIECART_AUTH_PASSWORD=${MEALIECART_AUTH_PASSWORD:?set a strong password}
       - DISPLAY=:99               # Xvfb virtual display for headed Chrome
-      - ENABLE_VNC=1              # set 0 to disable the noVNC viewer
-      # - VNC_PASSWORD=changeme   # uncomment to require a password on the viewer
+      - ENABLE_VNC=0              # keep the browser viewer private by default
     shm_size: 256mb               # required for Chrome stability

@@ -27,6 +27,14 @@ def test_settings_get_redacts_secrets(fresh_config):
     assert body["stores"]["leclerc"]["password"] == "********"
 
 
+def test_http_basic_auth_protects_api(monkeypatch):
+    monkeypatch.setenv("MEALIECART_AUTH_USER", "admin")
+    monkeypatch.setenv("MEALIECART_AUTH_PASSWORD", "secret")
+    client = TestClient(app)
+    assert client.get("/api/health").status_code == 401
+    assert client.get("/api/health", auth=("admin", "secret")).status_code == 200
+
+
 def test_settings_post_keeps_sentinel_secret(fresh_config):
     cfg = AppConfig(mealie_token="real")
     fresh_config.save_config(cfg)

@@ -9,12 +9,14 @@ catch-all static mount never shadows the API.
 
 from __future__ import annotations
 
+import base64
 import os
+import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
 from .config import get_config, load_config
@@ -42,6 +44,38 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="MealieCart", version="1.0.0", lifespan=lifespan)
+
+
+def _authorized(headers) -> bool:
+    username = os.environ.get("MEALIECART_AUTH_USER", "").strip()
+    password = os.environ.get("MEALIECART_AUTH_PASSWORD", "")
+    if not username or not password:
+        return False
+    value = headers.get("authorization", "")
+    if not value.lower().startswith("basic "):
+        return False
+    try:
+        decoded = base64.b64decode(value[6:], validate=True).decode("utf-8")
+        supplied_user, _, supplied_password = decoded.partition(":")
+    except (ValueError, UnicodeDecodeError):
+        return False
+    return secrets.compare_digest(supplied_user, username) and secrets.compare_digest(
+        supplied_password, password
+    )
+
+
+@app.middleware("http")
+async def require_auth(request, call_next):
+    if os.environ.get("MEALIECART_AUTH_USER") and os.environ.get(
+        "MEALIECART_AUTH_PASSWORD"
+    ):
+        if not _authorized(request.headers):
+            return PlainTextResponse(
+                "Authentication required",
+                status_code=401,
+                headers={"WWW-Authenticate": 'Basic realm="MealieCart"'},
+            )
+    return await call_next(request)
 
 # --- API routers (registered before static mount) ---
 app.include_router(settings.router)
@@ -87,6 +121,12 @@ async def health():
 @app.websocket("/ws/logs")
 async def ws_logs(websocket: WebSocket):
     """Stream live pipeline log lines to the client. Client reconnects on close."""
+    if os.environ.get("MEALIECART_AUTH_USER") and os.environ.get(
+        "MEALIECART_AUTH_PASSWORD"
+    ):
+        if not _authorized(websocket.headers):
+            await websocket.close(code=1008, reason="Authentication required")
+            return
     await manager.connect(websocket)
     try:
         while True:
