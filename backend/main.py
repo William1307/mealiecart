@@ -10,13 +10,16 @@ catch-all static mount never shadows the API.
 from __future__ import annotations
 
 import base64
+import hashlib
+import hmac
 import os
 import secrets
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi import FastAPI, Request, Response, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from .config import get_config, load_config
@@ -46,35 +49,98 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="MealieCart", version="1.0.0", lifespan=lifespan)
 
 
-def _authorized(headers) -> bool:
-    username = os.environ.get("MEALIECART_AUTH_USER", "").strip()
-    password = os.environ.get("MEALIECART_AUTH_PASSWORD", "")
-    if not username or not password:
-        return False
-    value = headers.get("authorization", "")
-    if not value.lower().startswith("basic "):
+AUTH_COOKIE = "mealiecart_session"
+SESSION_MAX_AGE = 7 * 24 * 60 * 60
+
+
+def _credentials() -> tuple[str, str]:
+    return (
+        os.environ.get("MEALIECART_AUTH_USER", "").strip(),
+        os.environ.get("MEALIECART_AUTH_PASSWORD", ""),
+    )
+
+
+def _session_secret() -> bytes:
+    configured = os.environ.get("MEALIECART_SESSION_SECRET", "")
+    return (configured or _credentials()[1]).encode("utf-8")
+
+
+def _new_session() -> str:
+    issued_at = str(int(time.time()))
+    signature = hmac.new(_session_secret(), issued_at.encode(), hashlib.sha256).digest()
+    return f"{issued_at}.{base64.urlsafe_b64encode(signature).decode().rstrip('=')}"
+
+
+def _valid_session(token: str | None) -> bool:
+    if not token:
         return False
     try:
-        decoded = base64.b64decode(value[6:], validate=True).decode("utf-8")
-        supplied_user, _, supplied_password = decoded.partition(":")
-    except (ValueError, UnicodeDecodeError):
+        issued_at, supplied_signature = token.split(".", 1)
+        age = int(time.time()) - int(issued_at)
+    except (ValueError, TypeError):
         return False
-    return secrets.compare_digest(supplied_user, username) and secrets.compare_digest(
-        supplied_password, password
+    if age < 0 or age > SESSION_MAX_AGE:
+        return False
+    expected = hmac.new(_session_secret(), issued_at.encode(), hashlib.sha256).digest()
+    expected_signature = base64.urlsafe_b64encode(expected).decode().rstrip("=")
+    return secrets.compare_digest(supplied_signature, expected_signature)
+
+
+def _auth_enabled() -> bool:
+    return all(_credentials())
+
+
+def _authorized(cookies) -> bool:
+    return _auth_enabled() and _valid_session(cookies.get(AUTH_COOKIE))
+
+
+def _login_matches(username: str, password: str) -> bool:
+    expected_user, expected_password = _credentials()
+    return secrets.compare_digest(username, expected_user) and secrets.compare_digest(
+        password, expected_password
     )
+
+
+@app.post("/api/auth/login")
+async def login(request: Request, response: Response):
+    try:
+        payload = await request.json()
+    except ValueError:
+        payload = {}
+    if not _auth_enabled() or not _login_matches(
+        str(payload.get("username", "")), str(payload.get("password", ""))
+    ):
+        return JSONResponse({"detail": "Invalid username or password"}, status_code=401)
+    response.set_cookie(
+        AUTH_COOKIE,
+        _new_session(),
+        max_age=SESSION_MAX_AGE,
+        httponly=True,
+        secure=os.environ.get("MEALIECART_COOKIE_SECURE", "1") != "0",
+        samesite="strict",
+        path="/",
+    )
+    return {"authenticated": True}
+
+
+@app.post("/api/auth/logout")
+async def logout(response: Response):
+    response.delete_cookie(AUTH_COOKIE, path="/")
+    return {"authenticated": False}
+
+
+@app.get("/api/auth/session")
+async def auth_session(request: Request):
+    return {"authenticated": not _auth_enabled() or _authorized(request.cookies)}
 
 
 @app.middleware("http")
 async def require_auth(request, call_next):
-    if os.environ.get("MEALIECART_AUTH_USER") and os.environ.get(
-        "MEALIECART_AUTH_PASSWORD"
-    ):
-        if not _authorized(request.headers):
-            return PlainTextResponse(
-                "Authentication required",
-                status_code=401,
-                headers={"WWW-Authenticate": 'Basic realm="MealieCart"'},
-            )
+    if request.url.path.startswith("/api/auth/"):
+        return await call_next(request)
+    if request.url.path.startswith("/api/") and _auth_enabled():
+        if not _authorized(request.cookies):
+            return JSONResponse({"detail": "Authentication required"}, status_code=401)
     return await call_next(request)
 
 # --- API routers (registered before static mount) ---
@@ -121,10 +187,8 @@ async def health():
 @app.websocket("/ws/logs")
 async def ws_logs(websocket: WebSocket):
     """Stream live pipeline log lines to the client. Client reconnects on close."""
-    if os.environ.get("MEALIECART_AUTH_USER") and os.environ.get(
-        "MEALIECART_AUTH_PASSWORD"
-    ):
-        if not _authorized(websocket.headers):
+    if _auth_enabled():
+        if not _authorized(websocket.cookies):
             await websocket.close(code=1008, reason="Authentication required")
             return
     await manager.connect(websocket)

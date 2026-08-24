@@ -21,6 +21,14 @@ async function request(path, options = {}) {
   return resp.json();
 }
 
+export const getAuthSession = () => request("/auth/session");
+export const login = (username, password) =>
+  request("/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ username, password }),
+  });
+export const logout = () => request("/auth/logout", { method: "POST" });
+
 // --- Health & settings ---
 export const getHealth = () => request("/health");
 export const getSettings = () => request("/settings");
